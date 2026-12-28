@@ -148,33 +148,40 @@ class statsbestcustomers extends ModuleGrid
     public function getData()
     {
         $this->query = '
-		SELECT SQL_CALC_FOUND_ROWS DISTINCT
-            c.`id_customer`,
-            c.`lastname`,
-            c.`firstname`,
-            c.`email`,
-			COUNT(co.`id_connections`) as totalVisits,
-			IFNULL((
-				SELECT ROUND(SUM(IFNULL(o.`total_paid_tax_incl`, 0) / o.conversion_rate), 2)
-				FROM `' . _DB_PREFIX_ . 'orders` o
-				WHERE o.id_customer = c.id_customer
-				AND o.invoice_date BETWEEN ' . $this->getDate() . '
-				AND o.valid
-			), 0) as totalMoneySpent,
-			IFNULL((
-				SELECT COUNT(*)
-				FROM `' . _DB_PREFIX_ . 'orders` o
-				WHERE o.id_customer = c.id_customer
-				AND o.invoice_date BETWEEN ' . $this->getDate() . '
-				AND o.valid
-			), 0) as totalValidOrders
+		SELECT SQL_CALC_FOUND_ROWS
+			c.`id_customer`,
+			c.`lastname`,
+			c.`firstname`,
+			c.`email`,
+			IFNULL(v.`totalVisits`, 0) as totalVisits,
+			IFNULL(s.`totalMoneySpent`, 0) as totalMoneySpent,
+			IFNULL(s.`totalValidOrders`, 0) as totalValidOrders
 		FROM `' . _DB_PREFIX_ . 'customer` c
-		INNER JOIN `' . _DB_PREFIX_ . 'orders` o ON o.`id_customer` = c.`id_customer`
-		LEFT JOIN `' . _DB_PREFIX_ . 'guest` g ON c.`id_customer` = g.`id_customer`
-		LEFT JOIN `' . _DB_PREFIX_ . 'connections` co ON g.`id_guest` = co.`id_guest` AND co.date_add BETWEEN ' . $this->getDate() . '
-		WHERE o.date_add BETWEEN ' . $this->getDate() . '
-		' . Shop::addSqlRestriction(Shop::SHARE_CUSTOMER, 'c') . '
-		GROUP BY c.`id_customer`, c.`lastname`, c.`firstname`, c.`email`, o.`id_order`';
+		INNER JOIN (
+			SELECT o.`id_customer`
+			FROM `' . _DB_PREFIX_ . 'orders` o
+			WHERE o.`date_add` BETWEEN ' . $this->getDate() . '
+			GROUP BY o.`id_customer`
+		) b ON b.`id_customer` = c.`id_customer`
+		LEFT JOIN (
+			SELECT o.`id_customer`,
+				ROUND(SUM(IFNULL(o.`total_paid_tax_incl`, 0) / o.`conversion_rate`), 2) as totalMoneySpent,
+				COUNT(*) as totalValidOrders
+			FROM `' . _DB_PREFIX_ . 'orders` o
+			WHERE o.`valid` = 1
+			AND o.`invoice_date` BETWEEN ' . $this->getDate() . '
+			GROUP BY o.`id_customer`
+		) s ON s.`id_customer` = c.`id_customer`
+		LEFT JOIN (
+			SELECT g.`id_customer`, COUNT(*) as totalVisits
+			FROM `' . _DB_PREFIX_ . 'connections` co
+			INNER JOIN `' . _DB_PREFIX_ . 'guest` g ON g.`id_guest` = co.`id_guest`
+			WHERE co.`date_add` BETWEEN ' . $this->getDate() . '
+			AND g.`id_customer` > 0
+			GROUP BY g.`id_customer`
+		) v ON v.`id_customer` = c.`id_customer`
+		WHERE 1
+		' . Shop::addSqlRestriction(Shop::SHARE_CUSTOMER, 'c');
 
         if (Validate::IsName($this->_sort)) {
             $this->query .= ' ORDER BY `' . bqSQL($this->_sort) . '`';
